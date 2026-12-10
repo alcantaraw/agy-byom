@@ -541,7 +541,9 @@ func (s *Server) handleListModels(w http.ResponseWriter, _ *http.Request) {
 			continue
 		}
 		for _, m := range p.Models {
-			if !m.Enabled {
+			// Hidden models stay routable but must not leak into Gemini model
+			// discovery, the same way they are omitted from the BYOM catalog.
+			if !m.Enabled || m.Hidden {
 				continue
 			}
 			alias := m.Alias

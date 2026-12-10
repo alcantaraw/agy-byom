@@ -1,6 +1,10 @@
 package server
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"agy-byom/internal/config"
@@ -98,5 +102,42 @@ func TestShouldFallbackOnStatus(t *testing.T) {
 func TestShouldFallbackOnContextBudgetOverflow(t *testing.T) {
 	if !shouldFallbackOnStatus(config.RoutingConfig{}, 400, protocol.ErrContextBudgetExceeded) {
 		t.Fatal("context budget overflow must fall over even with an empty policy")
+	}
+}
+
+// Discovery endpoints must hide hidden models exactly like the picker does.
+func TestHandleListModelsSkipsHidden(t *testing.T) {
+	store, err := config.NewStore(filepath.Join(t.TempDir(), "config.json"))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+	cfg := store.Get()
+	pool := hiddenPoolConfig()
+	cfg.Providers = pool.Providers
+	cfg.Routing = pool.Routing
+	if err := store.Save(cfg); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+
+	srv := &Server{store: store}
+	rec := httptest.NewRecorder()
+	srv.handleListModels(rec, httptest.NewRequest(http.MethodGet, "/v1beta/models", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if len(got.Models) != 1 {
+		t.Fatalf("expected 1 discovered model, got %d: %+v", len(got.Models), got.Models)
+	}
+	if got.Models[0].Name != "models/model-x" {
+		t.Fatalf("expected the visible model to be discovered, got %q", got.Models[0].Name)
 	}
 }
