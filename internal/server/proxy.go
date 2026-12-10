@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -247,9 +248,10 @@ func (s *Server) handleGeminiProxy(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(callErr, errStreamCommitted) {
 			return
 		}
-		// Only fallback on transient/upstream failures, not client 400 validation errors
-		// (except context-budget exceeded on a smaller primary model, which may fit a larger fallback).
-		if statusCode >= 400 && statusCode < 500 && statusCode != http.StatusTooManyRequests && statusCode != http.StatusRequestTimeout && !errors.Is(callErr, protocol.ErrContextBudgetExceeded) {
+		// Fallback policy is operator-configurable via routing.fallbackOnStatuses.
+		// Empty policy keeps the historical behavior: transport errors, 5xx,
+		// 429, 408 and context-budget overflow onto a larger fallback.
+		if !shouldFallbackOnStatus(cfg.Routing, statusCode, callErr) {
 			break
 		}
 	}
@@ -1362,4 +1364,49 @@ func newRequestID() string {
 	var b [6]byte
 	_, _ = rand.Read(b[:])
 	return "req_" + hex.EncodeToString(b[:])
+}
+
+// defaultFallbackStatuses are the transient upstream outcomes the gateway has
+// always failed over on when no explicit routing.fallbackOnStatuses is set.
+var defaultFallbackStatuses = map[int]bool{
+	http.StatusRequestTimeout:  true,
+	http.StatusTooManyRequests: true,
+}
+
+// shouldFallbackOnStatus reports whether the current attempt may continue to
+// the next fallback target. A zero statusCode means a transport error, and any
+// 5xx or context-budget overflow always continues: the primary model may
+// simply be too small for the prompt, independent of the operator's policy.
+func shouldFallbackOnStatus(routing config.RoutingConfig, statusCode int, callErr error) bool {
+	if errors.Is(callErr, protocol.ErrContextBudgetExceeded) {
+		return true
+	}
+	if statusCode == 0 || statusCode >= 500 {
+		return true
+	}
+	if statusCode < 400 {
+		return false
+	}
+	if len(routing.FallbackOnStatuses) == 0 {
+		return defaultFallbackStatuses[statusCode]
+	}
+	for _, token := range routing.FallbackOnStatuses {
+		switch token {
+		case "any":
+			return true
+		case "4xx":
+			if statusCode >= 400 && statusCode <= 499 {
+				return true
+			}
+		case "5xx":
+			if statusCode >= 500 && statusCode <= 599 {
+				return true
+			}
+		default:
+			if code, err := strconv.Atoi(token); err == nil && code == statusCode {
+				return true
+			}
+		}
+	}
+	return false
 }
