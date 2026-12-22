@@ -387,17 +387,18 @@ func TestRestartServiceMacOSLaunchAgent(t *testing.T) {
 
 func TestWindowsStopServeScriptSparesOtherSubcommands(t *testing.T) {
 	script := windowsStopServeScript(4242)
-	for _, want := range []string{"Name='agy-byom.exe'", "$_.ProcessId -ne 4242", `-match '\sserve(\s|$)'`, "Stop-Process"} {
+	for _, want := range []string{"Name='agy-byom.exe'", "$_.ProcessId -ne 4242", `-match '\sserve(\s|$)'`, `-match '--supervise(\s|$)'`, `-notmatch '--supervise(\s|$)'`, "Stop-Process"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("script missing %q:\n%s", want, script)
 		}
 	}
 	re := regexp.MustCompile(`\sserve(\s|$)`)
 	for cmdline, kill := range map[string]bool{
-		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" serve`:          true,
-		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" serve --port 1`: true,
-		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" mcp`:            false,
-		`agy-byom.exe restart-service`:                                        false,
+		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" serve`:             true,
+		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" serve --port 1`:    true,
+		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" serve --supervise`: true,
+		`"C:\Users\a\AppData\Local\agy-byom\bin\agy-byom.exe" mcp`:               false,
+		`agy-byom.exe restart-service`:                                           false,
 	} {
 		if got := re.MatchString(cmdline); got != kill {
 			t.Errorf("%s: stopped=%v, want %v", cmdline, got, kill)

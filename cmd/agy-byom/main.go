@@ -158,7 +158,26 @@ func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	cfgPath := fs.String("config", "", "Path to config.json vault")
 	portFlag := fs.Int("port", 0, "Override listen port on 127.0.0.1")
+	superviseFlag := fs.Bool("supervise", false, "Supervise 'serve' and automatically restart it after unexpected exits")
 	_ = fs.Parse(args)
+
+	if *superviseFlag {
+		exePath, err := os.Executable()
+		if err != nil {
+			return fmt.Errorf("resolve executable for supervisor: %w", err)
+		}
+		dataDir, err := config.DefaultDataDir()
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		return runServeSupervisor(ctx, supervisorConfig{
+			exePath:   exePath,
+			childArgs: buildChildServeArgs(*portFlag, *cfgPath),
+			lockPath:  supervisorLockPath(dataDir),
+		})
+	}
 
 	store, err := config.NewStore(*cfgPath)
 	if err != nil {

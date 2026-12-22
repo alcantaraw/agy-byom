@@ -125,7 +125,7 @@ func TestCrossPlatformServiceTemplates(t *testing.T) {
 		t.Fatalf("unexpected quoteSystemdArg: %s", q)
 	}
 	vbs := buildWindowsStartupVBS(`C:\Program Files\agy-byom\agy-byom.exe`)
-	if !strings.Contains(vbs, "\r\n") || !strings.Contains(vbs, `C:\Program Files\agy-byom\agy-byom.exe`) {
+	if !strings.Contains(vbs, "\r\n") || !strings.Contains(vbs, `C:\Program Files\agy-byom\agy-byom.exe`) || !strings.Contains(vbs, "serve --supervise") {
 		t.Fatalf("unexpected Windows VBS: %q", vbs)
 	}
 }

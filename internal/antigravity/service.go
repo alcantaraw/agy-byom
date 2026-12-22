@@ -476,8 +476,11 @@ func unitFileNote(unitPath string, unitPresent bool) string {
 // windowsStopServeScript stops every agy-byom.exe whose command line runs the
 // serve subcommand, except the process with pid self.
 func windowsStopServeScript(self int) string {
-	return fmt.Sprintf(`Get-CimInstance Win32_Process -Filter "Name='agy-byom.exe'" | `+
-		`Where-Object { $_.ProcessId -ne %d -and $_.CommandLine -match '\sserve(\s|$)' } | `+
+	return fmt.Sprintf(`$procs = Get-CimInstance Win32_Process -Filter "Name='agy-byom.exe'" | `+
+		`Where-Object { $_.ProcessId -ne %d -and $_.CommandLine -match '\sserve(\s|$)' }; `+
+		`$procs | Where-Object { $_.CommandLine -match '--supervise(\s|$)' } | `+
+		`ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; `+
+		`$procs | Where-Object { $_.CommandLine -notmatch '--supervise(\s|$)' } | `+
 		`ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`, self)
 }
 
@@ -650,7 +653,7 @@ func installWindowsStartup(absBin string) (string, error) {
 
 func buildWindowsStartupVBS(absBin string) string {
 	escaped := strings.ReplaceAll(absBin, `"`, `""`)
-	return fmt.Sprintf("Set WshShell = CreateObject(\"WScript.Shell\")\r\nWshShell.Run \"\"\"%s\"\" serve\", 0, False\r\n", escaped)
+	return fmt.Sprintf("Set WshShell = CreateObject(\"WScript.Shell\")\r\nWshShell.Run \"\"\"%s\"\" serve --supervise\", 0, False\r\n", escaped)
 }
 
 func quoteSystemdArg(s string) string {
